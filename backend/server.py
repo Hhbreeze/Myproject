@@ -102,15 +102,42 @@ def get_page_content(url: str, timeout: int = 30, retries: int = 2) -> str:
     return ""
 
 def extract_images_from_page(html_content: str, base_url: str, page_url: str) -> List[ImageResult]:
-    """Extract all images from HTML content"""
+    """Extract all images from HTML content with comprehensive search"""
     soup = BeautifulSoup(html_content, 'html.parser')
     images = []
+    seen_urls = set()
     
-    # Find all img tags
-    img_tags = soup.find_all('img')
+    # Find all img tags with various attribute combinations
+    img_selectors = [
+        'img[src]',
+        'img[data-src]', 
+        'img[data-lazy-src]',
+        'img[data-original]',
+        'img[data-srcset]',
+        '.image img',
+        '.photo img',
+        '.gallery img',
+        '.figure img',
+        '.artwork img',
+        '.illustration img'
+    ]
     
-    for img in img_tags:
-        src = img.get('src') or img.get('data-src') or img.get('data-lazy-src')
+    all_imgs = set()
+    for selector in img_selectors:
+        imgs = soup.select(selector)
+        all_imgs.update(imgs)
+    
+    # Also get regular img tags
+    all_imgs.update(soup.find_all('img'))
+    
+    for img in all_imgs:
+        # Try multiple src attributes
+        src = (img.get('src') or 
+               img.get('data-src') or 
+               img.get('data-lazy-src') or
+               img.get('data-original') or
+               img.get('data-srcset', '').split(',')[0].strip().split(' ')[0])
+        
         if not src:
             continue
             
@@ -122,24 +149,51 @@ def extract_images_from_page(html_content: str, base_url: str, page_url: str) ->
         elif not src.startswith('http'):
             src = urljoin(page_url, src)
         
-        # Filter out very small images, icons, and data URLs
+        # Skip duplicates
+        if src in seen_urls:
+            continue
+        seen_urls.add(src)
+        
+        # More lenient filtering - only skip obvious non-images
         if (src.startswith('data:') or 
-            'icon' in src.lower() or 
-            'logo' in src.lower() or
-            'sprite' in src.lower() or
-            '.svg' in src.lower()):
+            src.endswith('.svg') or
+            'spacer' in src.lower() or
+            'blank' in src.lower() or
+            src.lower().endswith('.gif') and ('pixel' in src.lower() or '1x1' in src.lower())):
             continue
             
         # Get image metadata
         alt = img.get('alt', '')
         title = img.get('title', '')
         
-        # Try to get size information
+        # Try to get size information from various attributes
         size_info = ""
-        width = img.get('width')
-        height = img.get('height')
+        width = img.get('width') or img.get('data-width')
+        height = img.get('height') or img.get('data-height')
         if width and height:
             size_info = f"{width}x{height}"
+        
+        # Look for higher resolution versions
+        srcset = img.get('srcset') or img.get('data-srcset')
+        if srcset:
+            # Extract the highest resolution from srcset
+            srcset_parts = srcset.split(',')
+            for part in srcset_parts:
+                part = part.strip()
+                if ' ' in part:
+                    url_part = part.split(' ')[0]
+                    if url_part.startswith('//'):
+                        url_part = 'https:' + url_part
+                    elif url_part.startswith('/'):
+                        url_part = urljoin(base_url, url_part)
+                    elif not url_part.startswith('http'):
+                        url_part = urljoin(page_url, url_part)
+                    
+                    # Use the srcset URL if it looks better
+                    if ('_xl' in url_part or '_lg' in url_part or '_large' in url_part or
+                        'large' in url_part or 'high' in url_part):
+                        src = url_part
+                        break
         
         images.append(ImageResult(
             url=src,
@@ -150,6 +204,7 @@ def extract_images_from_page(html_content: str, base_url: str, page_url: str) ->
             size_info=size_info
         ))
     
+    logger.info(f"Extracted {len(images)} images from {page_url}")
     return images
 
 def search_images_on_site(query: str, site: str, max_results: int = 20) -> List[ImageResult]:
