@@ -187,7 +187,7 @@ function App() {
                   <Input
                     id="search"
                     type="text"
-                    placeholder="e.g., Noah, Creation, Bible study..."
+                    placeholder="e.g., Noah, Creation, Bible study, Jesus, God..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="mt-1"
