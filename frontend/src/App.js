@@ -44,7 +44,9 @@ function App() {
       const response = await axios.post(`${API}/search-images`, {
         query: searchQuery.trim(),
         site: searchSite,
-        max_results: 50  // Increased from 20 to 50
+        max_results: 30  // Reduced for faster, more relevant results
+      }, {
+        timeout: 20000  // 20 second timeout instead of default
       });
 
       setSearchResults(response.data.results || []);
