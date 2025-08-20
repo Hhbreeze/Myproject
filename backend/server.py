@@ -303,35 +303,57 @@ def search_images_on_site(query: str, site: str, max_results: int = 30) -> List[
 
 
 def calculate_relevance_score(img: ImageResult, query: str) -> int:
-    """Calculate how relevant an image is to the search query (0-5 scale)"""
+    """Calculate how relevant an image is to the search query (0-5 scale) - STRICT"""
     score = 0
     query_lower = query.lower()
-    query_words = query_lower.split()
+    query_words = [word.strip() for word in query_lower.split()]
     
-    # Check alt text (most important)
     alt_lower = img.alt.lower()
-    if query_lower in alt_lower:
-        score += 3
-    elif any(word in alt_lower for word in query_words):
-        score += 2
-    
-    # Check title
     title_lower = img.title.lower()
-    if query_lower in title_lower:
-        score += 2
-    elif any(word in title_lower for word in query_words):
-        score += 1
-    
-    # Check URL (filename relevance)
     url_lower = img.url.lower()
-    if any(word in url_lower for word in query_words):
-        score += 1
     
-    # Penalize generic terms that aren't relevant
-    generic_terms = ['jehovah witness', 'watchtower', 'bible study', 'brochure', 'meeting', 'translation']
-    if query_lower not in ['jehovah', 'witness', 'bible', 'study'] and any(term in alt_lower for term in generic_terms):
-        if not any(word in alt_lower for word in query_words):
-            score -= 2
+    # EXACT query match in alt text gets highest score
+    if query_lower in alt_lower:
+        score += 4
+    
+    # Exact query match in title
+    if query_lower in title_lower:
+        score += 3
+    
+    # Any query word in alt text
+    for word in query_words:
+        if len(word) > 2 and word in alt_lower:  # Skip very short words
+            score += 2
+    
+    # Any query word in title
+    for word in query_words:
+        if len(word) > 2 and word in title_lower:
+            score += 1
+    
+    # URL filename relevance
+    for word in query_words:
+        if len(word) > 2 and word in url_lower:
+            score += 1
+    
+    # PENALTY for clearly irrelevant content
+    irrelevant_terms = [
+        'jehovah witness', 'watchtower', 'brochure', 'meeting', 'convention',
+        'smartphone', 'girl engrossed', 'bible study', 'delivering talk',
+        'visiting woman', 'reading bible', 'translation', 'headquarters'
+    ]
+    
+    # If searching for specific terms like "Jesus", be very strict
+    if query_lower in ['jesus', 'christ', 'noah', 'moses', 'david', 'abraham']:
+        for term in irrelevant_terms:
+            if term in alt_lower and query_lower not in alt_lower:
+                score -= 3  # Heavy penalty for generic JW content when searching for specific biblical figures
+    
+    # Boost for biblical/religious imagery when searching biblical terms
+    biblical_indicators = ['christ', 'savior', 'messiah', 'son of god', 'nazareth', 'galilee', 'disciples', 'apostles']
+    if query_lower in ['jesus', 'christ']:
+        for indicator in biblical_indicators:
+            if indicator in alt_lower:
+                score += 3
     
     return max(0, score)
 
