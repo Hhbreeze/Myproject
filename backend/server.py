@@ -46,7 +46,7 @@ class StatusCheckCreate(BaseModel):
 class ImageSearchRequest(BaseModel):
     query: str
     site: str = "www.jw.org"
-    max_results: int = 20
+    max_results: int = 100  # Increased default limit
 
 class ImageResult(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
