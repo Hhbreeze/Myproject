@@ -207,112 +207,90 @@ def extract_images_from_page(html_content: str, base_url: str, page_url: str) ->
     logger.info(f"Extracted {len(images)} images from {page_url}")
     return images
 
-def search_images_on_site(query: str, site: str, max_results: int = 100) -> List[ImageResult]:
-    """Fast, targeted image search with relevance filtering"""
+def search_images_on_site(query: str, site: str, max_results: int = 30) -> List[ImageResult]:
+    """Ultra-fast, highly targeted image search"""
     images = []
     seen_urls = set()
-    logger.info(f"Starting fast targeted search for '{query}' on {site} (max: {max_results})")
+    logger.info(f"Starting ultra-fast targeted search for '{query}' on {site}")
     
     try:
         if site == "www.jw.org":
-            logger.info("Using fast JW.org search strategy")
+            # Single focused search - just the main search page
+            search_url = f"https://www.jw.org/en/search/?q={query}"
             
-            # Targeted search URLs - focus on most relevant sections first
-            search_urls = [
-                f"https://www.jw.org/en/search/?q={query}",
-                f"https://www.jw.org/en/bible/bible-stories/",
-                f"https://www.jw.org/en/library/magazines/"
-            ]
-            
-            for search_url in search_urls:
-                if len(images) >= max_results:
-                    break
-                    
-                try:
-                    logger.info(f"Fast search: {search_url}")
-                    html_content = get_page_content(search_url, timeout=10, retries=1)  # Reduced timeout
-                    
-                    if html_content:
-                        soup = BeautifulSoup(html_content, 'html.parser')
-                        
-                        # Extract images from this page with strict relevance filtering
-                        page_images = extract_images_from_page(html_content, f"https://{site}", search_url)
-                        for img in page_images:
-                            if img.url not in seen_urls:
-                                seen_urls.add(img.url)
-                                
-                                # STRICT relevance filtering - only include images actually related to the query
-                                relevance_score = calculate_relevance_score(img, query)
-                                if relevance_score >= 3:  # High relevance threshold
-                                    images.append(img)
-                                    if len(images) >= max_results:
-                                        break
-                        
-                        # Find result links but limit to first 3 for speed
-                        result_links = []
-                        for link in soup.find_all('a', href=True)[:50]:  # Limited parsing
-                            href = link.get('href')
-                            if href and '/en/' in href and not href.startswith('http'):
-                                full_url = urljoin("https://www.jw.org", href)
-                                if is_relevant_url(full_url, query):  # URL relevance check
-                                    result_links.append(full_url)
-                                    if len(result_links) >= 3:  # Limit to 3 pages for speed
-                                        break
-                        
-                        # Scrape only the most relevant pages
-                        for page_url in result_links:
-                            if len(images) >= max_results:
-                                break
-                                
-                            try:
-                                page_content = get_page_content(page_url, timeout=8, retries=1)  # Faster timeout
-                                if page_content:
-                                    page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
-                                    
-                                    for img in page_images:
-                                        if img.url not in seen_urls:
-                                            seen_urls.add(img.url)
-                                            
-                                            # Strict relevance filtering
-                                            relevance_score = calculate_relevance_score(img, query)
-                                            if relevance_score >= 3:
-                                                images.append(img)
-                                                if len(images) >= max_results:
-                                                    break
-                                                    
-                            except Exception as e:
-                                logger.warning(f"Error scraping {page_url}: {str(e)}")
-                                continue
-                        
-                except Exception as e:
-                    logger.error(f"Error with search URL {search_url}: {str(e)}")
-                    continue
-        
-        # For non-JW.org sites, use faster general approach
-        else:
             try:
-                logger.info(f"Fast search for general site: {site}")
+                logger.info(f"Fast search: {search_url}")
+                html_content = get_page_content(search_url, timeout=8, retries=1)
+                
+                if html_content:
+                    soup = BeautifulSoup(html_content, 'html.parser')
+                    
+                    # Quick image extraction from search results
+                    page_images = extract_images_from_page(html_content, f"https://{site}", search_url)
+                    for img in page_images:
+                        if img.url not in seen_urls and len(images) < max_results:
+                            seen_urls.add(img.url)
+                            relevance_score = calculate_relevance_score(img, query)
+                            if relevance_score >= 2:  # Lower threshold for speed
+                                images.append(img)
+                    
+                    # Only scrape the TOP 2 most relevant result pages
+                    result_links = []
+                    for link in soup.find_all('a', href=True)[:20]:  # Check only first 20 links
+                        href = link.get('href')
+                        if href and '/en/' in href and not href.startswith('http'):
+                            full_url = urljoin("https://www.jw.org", href)
+                            if is_relevant_url(full_url, query):
+                                result_links.append(full_url)
+                                if len(result_links) >= 2:  # Only 2 pages for speed
+                                    break
+                    
+                    # Fast scrape of top 2 pages
+                    for page_url in result_links:
+                        if len(images) >= max_results:
+                            break
+                            
+                        try:
+                            page_content = get_page_content(page_url, timeout=5, retries=1)
+                            if page_content:
+                                page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
+                                
+                                for img in page_images:
+                                    if img.url not in seen_urls and len(images) < max_results:
+                                        seen_urls.add(img.url)
+                                        relevance_score = calculate_relevance_score(img, query)
+                                        if relevance_score >= 2:
+                                            images.append(img)
+                                            
+                        except Exception as e:
+                            logger.warning(f"Quick skip: {page_url}")
+                            continue
+                
+            except Exception as e:
+                logger.error(f"Fast search failed: {str(e)}")
+        
+        else:
+            # Fast general site search
+            try:
                 main_page_url = f"https://{site}"
-                main_content = get_page_content(main_page_url, timeout=10, retries=1)
+                main_content = get_page_content(main_page_url, timeout=8, retries=1)
                 
                 if main_content:
                     main_images = extract_images_from_page(main_content, f"https://{site}", main_page_url)
                     for img in main_images:
-                        if img.url not in seen_urls:
+                        if img.url not in seen_urls and len(images) < max_results:
                             seen_urls.add(img.url)
                             relevance_score = calculate_relevance_score(img, query)
-                            if relevance_score >= 2:  # Lower threshold for general sites
+                            if relevance_score >= 1:
                                 images.append(img)
-                                if len(images) >= max_results:
-                                    break
                             
             except Exception as e:
-                logger.error(f"Error searching general site {site}: {str(e)}")
-        
-    except Exception as e:
-        logger.error(f"Error in fast targeted search: {str(e)}")
+                logger.error(f"Fast general search failed: {str(e)}")
     
-    # Remove duplicates while preserving order
+    except Exception as e:
+        logger.error(f"Ultra-fast search error: {str(e)}")
+    
+    # Quick deduplication
     unique_images = []
     seen_urls_final = set()
     for img in images:
@@ -320,7 +298,7 @@ def search_images_on_site(query: str, site: str, max_results: int = 100) -> List
             seen_urls_final.add(img.url)
             unique_images.append(img)
     
-    logger.info(f"Fast search completed. Found {len(unique_images)} relevant images for '{query}' on {site}")
+    logger.info(f"Ultra-fast search completed in seconds. Found {len(unique_images)} targeted images for '{query}'")
     return unique_images[:max_results]
 
 
