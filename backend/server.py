@@ -208,26 +208,20 @@ def extract_images_from_page(html_content: str, base_url: str, page_url: str) ->
     return images
 
 def search_images_on_site(query: str, site: str, max_results: int = 100) -> List[ImageResult]:
-    """Search for images on a specific site with comprehensive scraping"""
+    """Fast, targeted image search with relevance filtering"""
     images = []
     seen_urls = set()
-    logger.info(f"Starting comprehensive image search for '{query}' on {site} (max: {max_results})")
+    logger.info(f"Starting fast targeted search for '{query}' on {site} (max: {max_results})")
     
     try:
-        # Strategy 1: JW.org comprehensive search
         if site == "www.jw.org":
-            logger.info("Attempting comprehensive JW.org search strategy")
+            logger.info("Using fast JW.org search strategy")
             
-            # Multiple search strategies for JW.org
+            # Targeted search URLs - focus on most relevant sections first
             search_urls = [
                 f"https://www.jw.org/en/search/?q={query}",
-                f"https://www.jw.org/en/library/magazines/search/?q={query}",
-                f"https://www.jw.org/en/library/books/search/?q={query}",
                 f"https://www.jw.org/en/bible/bible-stories/",
-                f"https://www.jw.org/en/library/bible/study-bible/books/",
-                f"https://www.jw.org/en/library/magazines/",
-                f"https://www.jw.org/en/library/books/",
-                f"https://www.jw.org/en/library/videos/"
+                f"https://www.jw.org/en/library/magazines/"
             ]
             
             for search_url in search_urls:
@@ -235,55 +229,43 @@ def search_images_on_site(query: str, site: str, max_results: int = 100) -> List
                     break
                     
                 try:
-                    logger.info(f"Searching: {search_url}")
-                    html_content = get_page_content(search_url, timeout=20, retries=1)
+                    logger.info(f"Fast search: {search_url}")
+                    html_content = get_page_content(search_url, timeout=10, retries=1)  # Reduced timeout
                     
                     if html_content:
-                        logger.info(f"Retrieved content from {search_url}, length: {len(html_content)}")
                         soup = BeautifulSoup(html_content, 'html.parser')
                         
-                        # Extract images from this page
+                        # Extract images from this page with strict relevance filtering
                         page_images = extract_images_from_page(html_content, f"https://{site}", search_url)
                         for img in page_images:
                             if img.url not in seen_urls:
                                 seen_urls.add(img.url)
                                 
-                                # For JW.org, be more inclusive with image matching
-                                if (not query or  # If no specific query, include all
-                                    query.lower() in img.alt.lower() or 
-                                    query.lower() in img.title.lower() or
-                                    query.lower() in img.url.lower() or
-                                    any(keyword.lower() in img.alt.lower() + img.title.lower() + img.url.lower() 
-                                        for keyword in query.split())):
+                                # STRICT relevance filtering - only include images actually related to the query
+                                relevance_score = calculate_relevance_score(img, query)
+                                if relevance_score >= 3:  # High relevance threshold
                                     images.append(img)
                                     if len(images) >= max_results:
                                         break
-                                else:
-                                    # Also include high-quality images even if not perfectly matched
-                                    if ('_xl' in img.url or '_lg' in img.url or '_large' in img.url or
-                                        'large' in img.url or 'high' in img.url or len(img.alt) > 10):
-                                        images.append(img)
-                                        if len(images) >= max_results:
-                                            break
                         
-                        # Find and scrape linked pages
+                        # Find result links but limit to first 3 for speed
                         result_links = []
-                        for link in soup.find_all('a', href=True):
+                        for link in soup.find_all('a', href=True)[:50]:  # Limited parsing
                             href = link.get('href')
                             if href and '/en/' in href and not href.startswith('http'):
                                 full_url = urljoin("https://www.jw.org", href)
-                                if full_url not in result_links:
+                                if is_relevant_url(full_url, query):  # URL relevance check
                                     result_links.append(full_url)
+                                    if len(result_links) >= 3:  # Limit to 3 pages for speed
+                                        break
                         
-                        logger.info(f"Found {len(result_links)} potential pages to scrape from {search_url}")
-                        
-                        # Scrape additional pages (increased limit)
-                        for page_url in result_links[:10]:  # Increased from 3 to 10 pages
+                        # Scrape only the most relevant pages
+                        for page_url in result_links:
                             if len(images) >= max_results:
                                 break
                                 
                             try:
-                                page_content = get_page_content(page_url, timeout=15, retries=1)
+                                page_content = get_page_content(page_url, timeout=8, retries=1)  # Faster timeout
                                 if page_content:
                                     page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
                                     
@@ -291,14 +273,9 @@ def search_images_on_site(query: str, site: str, max_results: int = 100) -> List
                                         if img.url not in seen_urls:
                                             seen_urls.add(img.url)
                                             
-                                            # More inclusive matching for comprehensive results
-                                            if (not query or
-                                                query.lower() in img.alt.lower() or 
-                                                query.lower() in img.title.lower() or
-                                                query.lower() in img.url.lower() or
-                                                any(keyword.lower() in (img.alt + img.title + img.url).lower() 
-                                                    for keyword in query.split()) or
-                                                len(img.alt) > 20):  # Include images with detailed descriptions
+                                            # Strict relevance filtering
+                                            relevance_score = calculate_relevance_score(img, query)
+                                            if relevance_score >= 3:
                                                 images.append(img)
                                                 if len(images) >= max_results:
                                                     break
@@ -311,60 +288,29 @@ def search_images_on_site(query: str, site: str, max_results: int = 100) -> List
                     logger.error(f"Error with search URL {search_url}: {str(e)}")
                     continue
         
-        # Strategy 2: General site search for non-JW.org sites
+        # For non-JW.org sites, use faster general approach
         else:
             try:
-                logger.info(f"Searching general site: {site}")
+                logger.info(f"Fast search for general site: {site}")
                 main_page_url = f"https://{site}"
-                main_content = get_page_content(main_page_url, timeout=20, retries=2)
+                main_content = get_page_content(main_page_url, timeout=10, retries=1)
                 
                 if main_content:
                     main_images = extract_images_from_page(main_content, f"https://{site}", main_page_url)
                     for img in main_images:
                         if img.url not in seen_urls:
                             seen_urls.add(img.url)
-                            images.append(img)
-                            if len(images) >= max_results:
-                                break
-                
-                # Try to find more pages on the site
-                if main_content and len(images) < max_results:
-                    soup = BeautifulSoup(main_content, 'html.parser')
-                    site_links = []
-                    
-                    for link in soup.find_all('a', href=True):
-                        href = link.get('href')
-                        if href:
-                            if href.startswith('/'):
-                                full_url = urljoin(f"https://{site}", href)
-                                site_links.append(full_url)
-                            elif href.startswith(f'https://{site}'):
-                                site_links.append(href)
-                    
-                    # Scrape additional pages from the site
-                    for page_url in site_links[:15]:  # Check up to 15 pages
-                        if len(images) >= max_results:
-                            break
-                            
-                        try:
-                            page_content = get_page_content(page_url, timeout=10, retries=1)
-                            if page_content:
-                                page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
-                                for img in page_images:
-                                    if img.url not in seen_urls:
-                                        seen_urls.add(img.url)
-                                        images.append(img)
-                                        if len(images) >= max_results:
-                                            break
-                        except Exception as e:
-                            logger.warning(f"Error scraping {page_url}: {str(e)}")
-                            continue
+                            relevance_score = calculate_relevance_score(img, query)
+                            if relevance_score >= 2:  # Lower threshold for general sites
+                                images.append(img)
+                                if len(images) >= max_results:
+                                    break
                             
             except Exception as e:
                 logger.error(f"Error searching general site {site}: {str(e)}")
         
     except Exception as e:
-        logger.error(f"Error in comprehensive search: {str(e)}")
+        logger.error(f"Error in fast targeted search: {str(e)}")
     
     # Remove duplicates while preserving order
     unique_images = []
@@ -374,8 +320,75 @@ def search_images_on_site(query: str, site: str, max_results: int = 100) -> List
             seen_urls_final.add(img.url)
             unique_images.append(img)
     
-    logger.info(f"Comprehensive search completed. Found {len(unique_images)} unique images for '{query}' on {site}")
+    logger.info(f"Fast search completed. Found {len(unique_images)} relevant images for '{query}' on {site}")
     return unique_images[:max_results]
+
+
+def calculate_relevance_score(img: ImageResult, query: str) -> int:
+    """Calculate how relevant an image is to the search query (0-5 scale)"""
+    score = 0
+    query_lower = query.lower()
+    query_words = query_lower.split()
+    
+    # Check alt text (most important)
+    alt_lower = img.alt.lower()
+    if query_lower in alt_lower:
+        score += 3
+    elif any(word in alt_lower for word in query_words):
+        score += 2
+    
+    # Check title
+    title_lower = img.title.lower()
+    if query_lower in title_lower:
+        score += 2
+    elif any(word in title_lower for word in query_words):
+        score += 1
+    
+    # Check URL (filename relevance)
+    url_lower = img.url.lower()
+    if any(word in url_lower for word in query_words):
+        score += 1
+    
+    # Penalize generic terms that aren't relevant
+    generic_terms = ['jehovah witness', 'watchtower', 'bible study', 'brochure', 'meeting', 'translation']
+    if query_lower not in ['jehovah', 'witness', 'bible', 'study'] and any(term in alt_lower for term in generic_terms):
+        if not any(word in alt_lower for word in query_words):
+            score -= 2
+    
+    return max(0, score)
+
+
+def is_relevant_url(url: str, query: str) -> bool:
+    """Check if a URL is likely to contain relevant content"""
+    url_lower = url.lower()
+    query_lower = query.lower()
+    query_words = query_lower.split()
+    
+    # Direct query match in URL
+    if query_lower in url_lower:
+        return True
+    
+    # Check for any query words in URL
+    if any(word in url_lower for word in query_words):
+        return True
+    
+    # Skip obviously irrelevant URLs
+    irrelevant_patterns = [
+        'contact', 'about', 'news', 'donate', 'search', 'meetings', 
+        'conventions', 'headquarters', 'history', 'organization'
+    ]
+    
+    if query_lower not in ['news', 'meetings', 'organization']:
+        if any(pattern in url_lower for pattern in irrelevant_patterns):
+            return False
+    
+    # Bible stories and library are usually good for biblical terms
+    biblical_terms = ['jesus', 'christ', 'god', 'noah', 'moses', 'david', 'abraham', 'creation']
+    if any(term in query_lower for term in biblical_terms):
+        if any(section in url_lower for section in ['bible-stories', 'bible', 'library']):
+            return True
+    
+    return True
 
 
 # Add your routes to the router instead of directly to app
