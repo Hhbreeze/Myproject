@@ -282,7 +282,7 @@ function App() {
             </Card>
 
             {/* Image Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
               {searchResults.map((image) => (
                 <Card key={image.id} className="group hover:shadow-lg transition-shadow">
                   <CardContent className="p-4">
