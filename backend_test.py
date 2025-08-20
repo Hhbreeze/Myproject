@@ -82,6 +82,164 @@ class JWImageExplorerAPITester:
             self.log_test("Search Images - Noah on JW.org", False, f"Exception: {str(e)}")
             return False, {}
 
+    def test_enhanced_search_jesus(self):
+        """Test enhanced search for Jesus - should return many more images (50-100)"""
+        try:
+            payload = {
+                "query": "Jesus",
+                "site": "www.jw.org",
+                "max_results": 100  # Test the enhanced limit
+            }
+            
+            print("🔍 Testing enhanced search for 'Jesus' images (expecting 50+ results)...")
+            start_time = time.time()
+            response = self.session.post(f"{self.api_url}/search-images", json=payload, timeout=60)
+            search_time = time.time() - start_time
+            
+            success = response.status_code == 200
+            
+            if success:
+                data = response.json()
+                results_count = len(data.get('results', []))
+                total_found = data.get('total_found', results_count)
+                
+                # Check if we got the expected high number of results
+                enhanced_success = results_count >= 20  # At least 20 images for popular term
+                
+                details = f"Found {results_count} images (total_found: {total_found}) in {search_time:.2f}s"
+                
+                if enhanced_success:
+                    details += " ✅ Enhanced search working - good result count"
+                else:
+                    details += " ⚠️ Lower than expected results for popular term"
+                
+                # Analyze image sources to verify comprehensive coverage
+                if results_count > 0:
+                    sample_urls = [img.get('url', '') for img in data['results'][:5]]
+                    details += f" | Sample URLs: {', '.join([url[:30] + '...' for url in sample_urls])}"
+                
+                success = success and enhanced_success
+                
+            else:
+                details = f"Status: {response.status_code}, Response: {response.text[:200]}"
+            
+            self.log_test("Enhanced Search - Jesus (High Volume)", success, details)
+            return success, data if success else {}
+            
+        except Exception as e:
+            self.log_test("Enhanced Search - Jesus (High Volume)", False, f"Exception: {str(e)}")
+            return False, {}
+
+    def test_comprehensive_coverage(self):
+        """Test that search covers multiple JW.org sections"""
+        try:
+            payload = {
+                "query": "Bible",
+                "site": "www.jw.org", 
+                "max_results": 50
+            }
+            
+            print("🔍 Testing comprehensive coverage across JW.org sections...")
+            response = self.session.post(f"{self.api_url}/search-images", json=payload, timeout=45)
+            
+            success = response.status_code == 200
+            
+            if success:
+                data = response.json()
+                results = data.get('results', [])
+                results_count = len(results)
+                
+                # Analyze page URLs to verify coverage of different sections
+                page_urls = [img.get('page_url', '') for img in results]
+                unique_sections = set()
+                
+                for url in page_urls:
+                    if '/library/magazines/' in url:
+                        unique_sections.add('magazines')
+                    elif '/library/books/' in url:
+                        unique_sections.add('books')
+                    elif '/bible/' in url:
+                        unique_sections.add('bible')
+                    elif '/library/videos/' in url:
+                        unique_sections.add('videos')
+                    elif '/bible-stories/' in url:
+                        unique_sections.add('bible-stories')
+                
+                coverage_score = len(unique_sections)
+                details = f"Found {results_count} images from {coverage_score} different sections: {', '.join(unique_sections)}"
+                
+                # Good coverage means at least 2-3 different sections
+                comprehensive_success = coverage_score >= 2 and results_count >= 10
+                
+                if comprehensive_success:
+                    details += " ✅ Good section coverage"
+                else:
+                    details += " ⚠️ Limited section coverage"
+                
+                success = success and comprehensive_success
+                
+            else:
+                details = f"Status: {response.status_code}, Response: {response.text[:200]}"
+            
+            self.log_test("Comprehensive Coverage Test", success, details)
+            return success
+            
+        except Exception as e:
+            self.log_test("Comprehensive Coverage Test", False, f"Exception: {str(e)}")
+            return False
+
+    def test_maximum_image_count(self):
+        """Test maximum image count capability with popular search term"""
+        try:
+            payload = {
+                "query": "God",
+                "site": "www.jw.org",
+                "max_results": 100  # Test maximum limit
+            }
+            
+            print("🔍 Testing maximum image count with 'God' search...")
+            start_time = time.time()
+            response = self.session.post(f"{self.api_url}/search-images", json=payload, timeout=90)
+            search_time = time.time() - start_time
+            
+            success = response.status_code == 200
+            
+            if success:
+                data = response.json()
+                results_count = len(data.get('results', []))
+                
+                # For a very popular term like "God", we should get substantial results
+                high_volume_success = results_count >= 30
+                
+                details = f"Found {results_count} images in {search_time:.2f}s"
+                
+                if high_volume_success:
+                    details += " ✅ High volume search successful"
+                    
+                    # Check for image quality indicators
+                    quality_indicators = 0
+                    for img in data['results'][:10]:  # Check first 10
+                        if img.get('alt') and len(img['alt']) > 10:
+                            quality_indicators += 1
+                        if img.get('size_info'):
+                            quality_indicators += 1
+                    
+                    details += f" | Quality indicators in first 10: {quality_indicators}/20"
+                else:
+                    details += " ⚠️ Lower volume than expected for popular term"
+                
+                success = success and high_volume_success
+                
+            else:
+                details = f"Status: {response.status_code}, Response: {response.text[:200]}"
+            
+            self.log_test("Maximum Image Count Test", success, details)
+            return success
+            
+        except Exception as e:
+            self.log_test("Maximum Image Count Test", False, f"Exception: {str(e)}")
+            return False
+
     def test_search_images_different_site(self):
         """Test searching on a different site"""
         try:
