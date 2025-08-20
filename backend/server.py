@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,9 +7,16 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 import uuid
 from datetime import datetime
+import requests
+from bs4 import BeautifulSoup
+import re
+from urllib.parse import urljoin, urlparse
+import aiofiles
+import asyncio
+from io import BytesIO
 
 
 ROOT_DIR = Path(__file__).parent
@@ -35,10 +43,163 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
+class ImageSearchRequest(BaseModel):
+    query: str
+    site: str = "www.jw.org"
+    max_results: int = 20
+
+class ImageResult(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    url: str
+    src: str
+    alt: str = ""
+    title: str = ""
+    page_url: str
+    size_info: str = ""
+
+class ImageSearchResponse(BaseModel):
+    query: str
+    site: str
+    results: List[ImageResult]
+    total_found: int
+
+class ImageDownloadRequest(BaseModel):
+    image_urls: List[str]
+    search_query: str
+
+
+# Image scraping functions
+def get_page_content(url: str, timeout: int = 10) -> str:
+    """Get page content with proper headers"""
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+    }
+    try:
+        response = requests.get(url, headers=headers, timeout=timeout)
+        response.raise_for_status()
+        return response.text
+    except Exception as e:
+        logger.error(f"Error fetching {url}: {str(e)}")
+        return ""
+
+def extract_images_from_page(html_content: str, base_url: str, page_url: str) -> List[ImageResult]:
+    """Extract all images from HTML content"""
+    soup = BeautifulSoup(html_content, 'html.parser')
+    images = []
+    
+    # Find all img tags
+    img_tags = soup.find_all('img')
+    
+    for img in img_tags:
+        src = img.get('src') or img.get('data-src') or img.get('data-lazy-src')
+        if not src:
+            continue
+            
+        # Convert relative URLs to absolute
+        if src.startswith('//'):
+            src = 'https:' + src
+        elif src.startswith('/'):
+            src = urljoin(base_url, src)
+        elif not src.startswith('http'):
+            src = urljoin(page_url, src)
+        
+        # Filter out very small images, icons, and data URLs
+        if (src.startswith('data:') or 
+            'icon' in src.lower() or 
+            'logo' in src.lower() or
+            'sprite' in src.lower() or
+            '.svg' in src.lower()):
+            continue
+            
+        # Get image metadata
+        alt = img.get('alt', '')
+        title = img.get('title', '')
+        
+        # Try to get size information
+        size_info = ""
+        width = img.get('width')
+        height = img.get('height')
+        if width and height:
+            size_info = f"{width}x{height}"
+        
+        images.append(ImageResult(
+            url=src,
+            src=src,
+            alt=alt,
+            title=title,
+            page_url=page_url,
+            size_info=size_info
+        ))
+    
+    return images
+
+def search_images_on_site(query: str, site: str, max_results: int = 20) -> List[ImageResult]:
+    """Search for images on a specific site"""
+    images = []
+    
+    try:
+        # Search using Google site search
+        search_url = f"https://www.google.com/search?q={query}+site:{site}&tbm=isch&num={max_results}"
+        
+        # Also try direct site search if it's jw.org
+        if site == "www.jw.org":
+            # Try jw.org's search functionality
+            jw_search_url = f"https://www.jw.org/en/search/?q={query}"
+            html_content = get_page_content(jw_search_url)
+            
+            if html_content:
+                soup = BeautifulSoup(html_content, 'html.parser')
+                
+                # Look for search result links
+                result_links = []
+                for link in soup.find_all('a', href=True):
+                    href = link.get('href')
+                    if href and '/en/' in href and not href.startswith('http'):
+                        full_url = urljoin("https://www.jw.org", href)
+                        result_links.append(full_url)
+                
+                # Limit to first few pages to avoid too many requests
+                for page_url in result_links[:5]:
+                    page_content = get_page_content(page_url)
+                    if page_content:
+                        page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
+                        
+                        # Filter images that might be related to the query
+                        for img in page_images:
+                            if (query.lower() in img.alt.lower() or 
+                                query.lower() in img.title.lower() or
+                                query.lower() in img.url.lower()):
+                                images.append(img)
+                                if len(images) >= max_results:
+                                    break
+                    
+                    if len(images) >= max_results:
+                        break
+        
+        # If we don't have enough images, try a general search on the site
+        if len(images) < max_results // 2:
+            try:
+                main_page_url = f"https://{site}"
+                main_content = get_page_content(main_page_url)
+                if main_content:
+                    main_images = extract_images_from_page(main_content, f"https://{site}", main_page_url)
+                    # Add some images from main page
+                    for img in main_images[:5]:
+                        if img not in images:
+                            images.append(img)
+            except Exception as e:
+                logger.error(f"Error searching main page: {str(e)}")
+        
+    except Exception as e:
+        logger.error(f"Error searching for images: {str(e)}")
+    
+    return images[:max_results]
+
+
 # Add your routes to the router instead of directly to app
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "JW Image Search API"}
 
 @api_router.post("/status", response_model=StatusCheck)
 async def create_status_check(input: StatusCheckCreate):
@@ -51,6 +212,76 @@ async def create_status_check(input: StatusCheckCreate):
 async def get_status_checks():
     status_checks = await db.status_checks.find().to_list(1000)
     return [StatusCheck(**status_check) for status_check in status_checks]
+
+@api_router.post("/search-images", response_model=ImageSearchResponse)
+async def search_images(request: ImageSearchRequest):
+    """Search for images on specified site"""
+    try:
+        logger.info(f"Searching for '{request.query}' on {request.site}")
+        
+        images = search_images_on_site(request.query, request.site, request.max_results)
+        
+        # Store search in database for analytics
+        search_record = {
+            "id": str(uuid.uuid4()),
+            "query": request.query,
+            "site": request.site,
+            "results_count": len(images),
+            "timestamp": datetime.utcnow()
+        }
+        await db.image_searches.insert_one(search_record)
+        
+        return ImageSearchResponse(
+            query=request.query,
+            site=request.site,
+            results=images,
+            total_found=len(images)
+        )
+        
+    except Exception as e:
+        logger.error(f"Error in image search: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
+
+@api_router.get("/download-image")
+async def download_image(url: str):
+    """Download a single image"""
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        }
+        
+        response = requests.get(url, headers=headers, stream=True, timeout=30)
+        response.raise_for_status()
+        
+        # Get filename from URL
+        parsed_url = urlparse(url)
+        filename = os.path.basename(parsed_url.path) or "image.jpg"
+        
+        # Ensure filename has extension
+        if '.' not in filename:
+            content_type = response.headers.get('content-type', '')
+            if 'jpeg' in content_type or 'jpg' in content_type:
+                filename += '.jpg'
+            elif 'png' in content_type:
+                filename += '.png'
+            elif 'gif' in content_type:
+                filename += '.gif'
+            else:
+                filename += '.jpg'
+        
+        def generate():
+            for chunk in response.iter_content(chunk_size=8192):
+                yield chunk
+        
+        return StreamingResponse(
+            generate(),
+            media_type=response.headers.get('content-type', 'application/octet-stream'),
+            headers={"Content-Disposition": f"attachment; filename={filename}"}
+        )
+        
+    except Exception as e:
+        logger.error(f"Error downloading image from {url}: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
 
 # Include the router in the main app
 app.include_router(api_router)
