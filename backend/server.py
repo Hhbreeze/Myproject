@@ -69,18 +69,37 @@ class ImageDownloadRequest(BaseModel):
 
 
 # Image scraping functions
-def get_page_content(url: str, timeout: int = 10) -> str:
-    """Get page content with proper headers"""
+def get_page_content(url: str, timeout: int = 30, retries: int = 2) -> str:
+    """Get page content with proper headers and retry logic"""
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.5',
+        'Accept-Encoding': 'gzip, deflate',
+        'Connection': 'keep-alive',
+        'Upgrade-Insecure-Requests': '1',
     }
-    try:
-        response = requests.get(url, headers=headers, timeout=timeout)
-        response.raise_for_status()
-        return response.text
-    except Exception as e:
-        logger.error(f"Error fetching {url}: {str(e)}")
-        return ""
+    
+    for attempt in range(retries + 1):
+        try:
+            logger.info(f"Fetching {url} (attempt {attempt + 1}/{retries + 1})")
+            response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+            response.raise_for_status()
+            logger.info(f"Successfully fetched {url} - {len(response.text)} characters")
+            return response.text
+        except requests.exceptions.Timeout:
+            logger.warning(f"Timeout fetching {url} on attempt {attempt + 1}")
+            if attempt == retries:
+                logger.error(f"Final timeout for {url}")
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Request error fetching {url} on attempt {attempt + 1}: {str(e)}")
+            if attempt == retries:
+                break
+        except Exception as e:
+            logger.error(f"Unexpected error fetching {url}: {str(e)}")
+            break
+    
+    return ""
 
 def extract_images_from_page(html_content: str, base_url: str, page_url: str) -> List[ImageResult]:
     """Extract all images from HTML content"""
