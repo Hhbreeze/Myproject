@@ -389,36 +389,62 @@ class JWImageExplorerAPITester:
 
     def run_all_tests(self):
         """Run all backend API tests"""
-        print("🚀 Starting JW Image Explorer API Tests")
-        print("=" * 50)
+        print("🚀 Starting JW Image Explorer Enhanced API Tests")
+        print("=" * 60)
         
         # Test API availability
         if not self.test_api_root():
             print("❌ API is not accessible. Stopping tests.")
             return False
         
+        # Enhanced functionality tests (main focus)
+        print("\n🎯 ENHANCED FUNCTIONALITY TESTS")
+        print("-" * 40)
+        
+        enhanced_jesus_success, jesus_data = self.test_enhanced_search_jesus()
+        max_count_success = self.test_maximum_image_count()
+        coverage_success = self.test_comprehensive_coverage()
+        
         # Core functionality tests
+        print("\n🔧 CORE FUNCTIONALITY TESTS")
+        print("-" * 40)
+        
         search_success, search_data = self.test_search_images_noah()
         
         # Only test download if search was successful
-        if search_success:
+        if search_success or enhanced_jesus_success:
             self.test_download_image()
         
         # Additional tests
+        print("\n🧪 ADDITIONAL TESTS")
+        print("-" * 40)
+        
         self.test_search_images_different_site()
         self.test_search_images_invalid_query()
         self.test_download_invalid_url()
         self.test_status_endpoints()
         
         # Print summary
-        print("=" * 50)
+        print("=" * 60)
         print(f"📊 Test Summary: {self.tests_passed}/{self.tests_run} tests passed")
+        
+        # Highlight enhanced functionality results
+        enhanced_tests_passed = sum([enhanced_jesus_success, max_count_success, coverage_success])
+        print(f"🎯 Enhanced Functionality: {enhanced_tests_passed}/3 tests passed")
         
         if self.tests_passed == self.tests_run:
             print("🎉 All tests passed!")
             return True
         else:
-            print(f"⚠️  {self.tests_run - self.tests_passed} tests failed")
+            failed_count = self.tests_run - self.tests_passed
+            print(f"⚠️  {failed_count} tests failed")
+            
+            # Check if enhanced functionality is working
+            if enhanced_tests_passed >= 2:
+                print("✅ Enhanced functionality appears to be working well")
+            else:
+                print("❌ Enhanced functionality needs attention")
+            
             return False
 
 def main():
