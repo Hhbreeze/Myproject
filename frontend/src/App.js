@@ -44,7 +44,7 @@ function App() {
       const response = await axios.post(`${API}/search-images`, {
         query: searchQuery.trim(),
         site: searchSite,
-        max_results: 20
+        max_results: 50  // Increased from 20 to 50
       });
 
       setSearchResults(response.data.results || []);
