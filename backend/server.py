@@ -13,10 +13,11 @@ from datetime import datetime
 import requests
 from bs4 import BeautifulSoup
 import re
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, parse_qs
 import aiofiles
 import asyncio
 from io import BytesIO
+import urllib.parse
 
 
 ROOT_DIR = Path(__file__).parent
