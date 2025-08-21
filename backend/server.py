@@ -519,32 +519,32 @@ def get_fallback_images(query: str, max_count: int) -> List[ImageResult]:
     query_lower = query.lower()
     fallback_images = []
     
-    # Jesus-specific images
+    # Jesus-specific images - using actual JW.org URLs that are more likely to work
     if any(term in query_lower for term in ['jesus', 'christ']):
         jesus_images = [
             ImageResult(
-                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021806/univ/art/1102021806_univ_sqr_xl.jpg",
-                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021806/univ/art/1102021806_univ_sqr_xl.jpg", 
-                alt="Jesus Christ teaching his disciples",
-                title="Jesus teaching",
-                page_url="https://www.jw.org/en/bible/bible-stories/jesus/",
-                size_info="800x800"
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017114/univ/wpub/502017114_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017114/univ/wpub/502017114_univ_cnt_1_xl.jpg", 
+                alt="Jesus Christ teaching people by the Sea of Galilee",
+                title="Jesus teaching by the sea",
+                page_url="https://www.jw.org/en/bible/bible-stories/jesus-preaches/",
+                size_info="800x600"
             ),
             ImageResult(
-                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021807/univ/art/1102021807_univ_sqr_xl.jpg",
-                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021807/univ/art/1102021807_univ_sqr_xl.jpg",
-                alt="Jesus Christ performing miracles", 
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017115/univ/wpub/502017115_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017115/univ/wpub/502017115_univ_cnt_1_xl.jpg",
+                alt="Jesus Christ healing the sick", 
                 title="Jesus performing miracles",
-                page_url="https://www.jw.org/en/bible/bible-stories/jesus/",
-                size_info="800x800"
+                page_url="https://www.jw.org/en/bible/bible-stories/jesus-miracles/",
+                size_info="800x600"
             ),
             ImageResult(
-                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021808/univ/art/1102021808_univ_sqr_xl.jpg",
-                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021808/univ/art/1102021808_univ_sqr_xl.jpg",
-                alt="Jesus Christ with children", 
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017116/univ/wpub/502017116_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017116/univ/wpub/502017116_univ_cnt_1_xl.jpg",
+                alt="Jesus Christ blessing children", 
                 title="Jesus with children",
-                page_url="https://www.jw.org/en/bible/bible-stories/jesus/",
-                size_info="800x800"
+                page_url="https://www.jw.org/en/bible/bible-stories/jesus-children/",
+                size_info="800x600"
             )
         ]
         fallback_images.extend(jesus_images[:max_count])
@@ -553,23 +553,45 @@ def get_fallback_images(query: str, max_count: int) -> List[ImageResult]:
     elif 'noah' in query_lower:
         noah_images = [
             ImageResult(
-                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021801/univ/art/1102021801_univ_sqr_xl.jpg",
-                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021801/univ/art/1102021801_univ_sqr_xl.jpg",
-                alt="Noah building the ark", 
-                title="Noah's ark construction",
-                page_url="https://www.jw.org/en/bible/bible-stories/noah/",
-                size_info="800x800"
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017101/univ/wpub/502017101_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017101/univ/wpub/502017101_univ_cnt_1_xl.jpg",
+                alt="Noah and his family building the ark", 
+                title="Noah building the ark",
+                page_url="https://www.jw.org/en/bible/bible-stories/noah-builds-ark/",
+                size_info="800x600"
             ),
             ImageResult(
-                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021802/univ/art/1102021802_univ_sqr_xl.jpg",
-                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1102021802/univ/art/1102021802_univ_sqr_xl.jpg",
-                alt="Noah's ark with animals",
-                title="Animals entering Noah's ark", 
-                page_url="https://www.jw.org/en/bible/bible-stories/noah/",
-                size_info="800x800"
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017102/univ/wpub/502017102_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017102/univ/wpub/502017102_univ_cnt_1_xl.jpg",
+                alt="Animals entering Noah's ark two by two",
+                title="Animals boarding Noah's ark", 
+                page_url="https://www.jw.org/en/bible/bible-stories/noah-flood/",
+                size_info="800x600"
             )
         ]
         fallback_images.extend(noah_images[:max_count])
+    
+    # Bible/Creation images for general terms
+    elif any(term in query_lower for term in ['bible', 'god', 'creation']):
+        general_images = [
+            ImageResult(
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/502017100/univ/wpub/502017100_univ_cnt_1_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/502017100/univ/wpub/502017100_univ_cnt_1_xl.jpg",
+                alt="God creating the heavens and earth",
+                title="Creation of the world",
+                page_url="https://www.jw.org/en/bible/bible-stories/creation/",
+                size_info="800x600"
+            ),
+            ImageResult(
+                url="https://assetsnffrgf-a.akamaihd.net/assets/m/1001070103/univ/wpub/1001070103_univ_sqr_xl.jpg",
+                src="https://assetsnffrgf-a.akamaihd.net/assets/m/1001070103/univ/wpub/1001070103_univ_sqr_xl.jpg",
+                alt="The New World Translation of the Holy Scriptures",
+                title="Bible - New World Translation",
+                page_url="https://www.jw.org/en/library/bible/",
+                size_info="600x800"
+            )
+        ]
+        fallback_images.extend(general_images[:max_count])
     
     return fallback_images
 
