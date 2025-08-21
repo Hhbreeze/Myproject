@@ -209,165 +209,96 @@ def extract_images_from_page(html_content: str, base_url: str, page_url: str) ->
     return images
 
 def search_images_on_site(query: str, site: str, max_results: int = 30) -> List[ImageResult]:
-    """Google-powered image search - fast and accurate like Google"""
+    """Hybrid Google-powered search with direct fallback"""
     images = []
-    logger.info(f"Using Google Image search for '{query}' on {site}")
+    logger.info(f"Starting hybrid Google + direct search for '{query}' on {site}")
     
     try:
-        # Construct Google Images search URL
+        # Step 1: Try to get search result URLs from Google (not images directly)
         if site == "www.jw.org":
-            # Use Google's site-specific search for JW.org
             search_query = f"{query} site:jw.org"
         else:
-            # Use Google's site-specific search for other sites
             search_query = f"{query} site:{site}"
         
-        # Google Images search URL
-        google_url = f"https://www.google.com/search?q={search_query}&tbm=isch&num={min(max_results, 50)}"
+        # Use Google web search to find relevant pages
+        google_url = f"https://www.google.com/search?q={search_query}&num=10"
         
-        logger.info(f"Google search URL: {google_url}")
-        
-        # Get Google search results
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.9',
             'Accept-Encoding': 'gzip, deflate, br',
             'Connection': 'keep-alive',
-            'Upgrade-Insecure-Requests': '1',
-            'Sec-Fetch-Dest': 'document',
-            'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'none',
         }
         
-        response = requests.get(google_url, headers=headers, timeout=10)
+        response = requests.get(google_url, headers=headers, timeout=8)
         response.raise_for_status()
         
-        logger.info(f"Google search completed: {len(response.text)} characters")
+        logger.info(f"Google web search completed: {len(response.text)} characters")
         
-        # Parse Google Images results
+        # Parse Google web search results to find JW.org page URLs
         soup = BeautifulSoup(response.text, 'html.parser')
+        relevant_urls = []
         
-        # Find image elements in Google's results
-        image_elements = []
+        # Look for actual JW.org URLs in Google's results
+        for link in soup.find_all('a', href=True):
+            href = link.get('href')
+            if href and '/url?' in href:
+                try:
+                    # Extract the actual URL from Google's redirect
+                    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+                    if 'url' in parsed:
+                        actual_url = parsed['url'][0]
+                        if site in actual_url or (site == "www.jw.org" and "jw.org" in actual_url):
+                            relevant_urls.append(actual_url)
+                            if len(relevant_urls) >= 5:  # Limit to 5 most relevant pages
+                                break
+                except Exception:
+                    continue
         
-        # Method 1: Look for img tags with Google's image data
-        for img in soup.find_all('img'):
-            src = img.get('src') or img.get('data-src')
-            if src and not src.startswith('data:') and 'google' not in src.lower():
-                image_elements.append(img)
+        logger.info(f"Found {len(relevant_urls)} relevant pages from Google")
         
-        # Method 2: Look for links to images in Google's results format
-        for div in soup.find_all('div', class_=lambda x: x and 'isv-r' in x):
-            img = div.find('img')
-            if img:
-                image_elements.append(img)
-        
-        # Method 3: Look for any div containing image metadata
-        for div in soup.find_all('div'):
-            if div.get('data-tbnid'):  # Google's thumbnail ID
-                img = div.find('img')
-                if img:
-                    image_elements.append(img)
-        
-        logger.info(f"Found {len(image_elements)} potential images in Google results")
-        
+        # Step 2: Scrape images from the relevant pages found by Google
         seen_urls = set()
-        
-        for img_elem in image_elements:
+        for page_url in relevant_urls:
             if len(images) >= max_results:
                 break
                 
-            # Extract image URL
-            img_url = None
-            
-            # Try different src attributes
-            for attr in ['src', 'data-src', 'data-iurl', 'data-ou']:
-                url_candidate = img_elem.get(attr)
-                if url_candidate and not url_candidate.startswith('data:'):
-                    img_url = url_candidate
-                    break
-            
-            if not img_url:
+            try:
+                logger.info(f"Scraping images from: {page_url[:60]}...")
+                page_content = get_page_content(page_url, timeout=6, retries=1)
+                
+                if page_content:
+                    page_images = extract_images_from_page(page_content, f"https://{site}", page_url)
+                    
+                    for img in page_images:
+                        if img.url not in seen_urls and len(images) < max_results:
+                            seen_urls.add(img.url)
+                            
+                            # Apply relevance filtering
+                            relevance_score = calculate_relevance_score(img, query)
+                            if relevance_score >= 1:  # More lenient for Google-found pages
+                                images.append(img)
+                                logger.info(f"Added relevant image: {img.alt[:50]}...")
+                                
+            except Exception as e:
+                logger.warning(f"Error scraping {page_url}: {str(e)}")
                 continue
-            
-            # Clean up Google proxy URLs to get actual image URLs
-            if 'googleusercontent.com' in img_url or 'google.com' in img_url:
-                # Try to extract the actual URL from Google's proxy
-                import urllib.parse
-                try:
-                    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(img_url).query)
-                    if 'url' in parsed:
-                        img_url = parsed['url'][0]
-                    elif 'imgurl' in parsed:
-                        img_url = parsed['imgurl'][0]
-                except:
-                    pass
-            
-            # Skip if we've seen this URL before
-            if img_url in seen_urls:
-                continue
-            seen_urls.add(img_url)
-            
-            # Get metadata
-            alt_text = img_elem.get('alt', '')
-            title_text = img_elem.get('title', '')
-            
-            # Try to find associated text/context from Google's results
-            parent_div = img_elem.find_parent('div')
-            if parent_div:
-                # Look for text content around the image
-                text_content = parent_div.get_text(strip=True)
-                if text_content and len(text_content) > len(alt_text):
-                    alt_text = text_content[:200]  # Limit length
-            
-            # Determine source page URL
-            page_url = f"https://{site}"
-            
-            # Try to find the actual page URL from Google's result
-            link_elem = img_elem.find_parent('a')
-            if link_elem and link_elem.get('href'):
-                href = link_elem.get('href')
-                if href.startswith('/url?'):
-                    # Extract URL from Google's redirect
-                    try:
-                        parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
-                        if 'url' in parsed:
-                            page_url = parsed['url'][0]
-                    except:
-                        pass
-            
-            # Create image result
-            image_result = ImageResult(
-                url=img_url,
-                src=img_url,
-                alt=alt_text,
-                title=title_text,
-                page_url=page_url,
-                size_info=""
-            )
-            
-            images.append(image_result)
-            logger.info(f"Added image: {alt_text[:50]}...")
         
-        # If we didn't get enough results from parsing, add some fallback images
-        if len(images) < 3 and site == "www.jw.org":
+        # Step 3: If we don't have enough images, add curated fallbacks
+        if len(images) < 5:
+            logger.info("Adding fallback images to supplement Google results")
             fallback_images = get_fallback_images(query, max_results - len(images))
             images.extend(fallback_images)
-        
-    except requests.exceptions.RequestException as e:
-        logger.error(f"Google search request failed: {str(e)}")
-        # Fallback to curated images if Google fails
-        if site == "www.jw.org":
-            images = get_fallback_images(query, max_results)
+            
     except Exception as e:
-        logger.error(f"Google search parsing failed: {str(e)}")
-        # Fallback to curated images if parsing fails
-        if site == "www.jw.org":
-            images = get_fallback_images(query, max_results)
+        logger.error(f"Google search failed: {str(e)}")
+        # Full fallback to curated images
+        logger.info("Using curated images as complete fallback")
+        images = get_fallback_images(query, max_results)
     
-    logger.info(f"Google search completed. Found {len(images)} images for '{query}' on {site}")
-    return images
+    logger.info(f"Hybrid search completed. Found {len(images)} images for '{query}' on {site}")
+    return images[:max_results]
 
 
 def calculate_relevance_score(img: ImageResult, query: str) -> int:
